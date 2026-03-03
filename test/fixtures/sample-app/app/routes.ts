@@ -55,5 +55,7 @@ export default [
     route('/sql-raw-subquery', 'routes/sql-raw-subquery.tsx'),
     // Aggregate type assertion test
     route('/sql-aggregate-types', 'routes/sql-aggregate-types.tsx'),
+    // Non-db .delete() false positive test
+    route('/non-db-delete', 'routes/non-db-delete.tsx'),
   ]),
 ] satisfies RouteConfig;

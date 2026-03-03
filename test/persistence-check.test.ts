@@ -553,6 +553,29 @@ describe('persistence-check', () => {
     });
   });
 
+  describe('non-db delete false positives', () => {
+    it('should not flag URLSearchParams.delete() as a db operation', () => {
+      const filePath = path.join(fixturesDir, 'app/routes/non-db-delete.tsx');
+      const { operations } = extractDbOperations(filePath);
+
+      // Should have zero db operations (URLSearchParams/Map/Set .delete() are not db ops)
+      const deleteOps = operations.filter((op) => op.type === 'delete');
+      expect(deleteOps).toHaveLength(0);
+    });
+
+    it('should not produce persistence issues for non-db .delete() calls', () => {
+      const schema = parseDrizzleSchema(schemaPath);
+      const filePath = path.join(fixturesDir, 'app/routes/non-db-delete.tsx');
+
+      const issues = checkPersistence([filePath], schema);
+
+      const deleteIssues = issues.filter((i) =>
+        i.message.includes('no .where()')
+      );
+      expect(deleteIssues).toHaveLength(0);
+    });
+  });
+
   describe('delete/update without where', () => {
     it('should warn on delete without where clause', () => {
       const schema = parseDrizzleSchema(schemaPath);
