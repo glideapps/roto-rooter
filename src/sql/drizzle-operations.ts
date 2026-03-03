@@ -42,6 +42,9 @@ export function extractDbOperations(
   // Track validated variables (via zod parse, safeParse, etc.)
   const validatedVariables = new Set<string>();
 
+  // Track db variable names (could be imported as different names)
+  const dbVariables = new Set<string>(['db']);
+
   // Build import alias map: local name -> original export name
   // e.g., import { slips as slipsTable } -> "slipsTable" -> "slips"
   const importAliases = new Map<string, string>();
@@ -52,6 +55,9 @@ export function extractDbOperations(
       ts.isNamedImports(node.importClause.namedBindings)
     ) {
       for (const element of node.importClause.namedBindings.elements) {
+        if (element.propertyName?.text === 'db' || element.name.text === 'db') {
+          dbVariables.add(element.name.text);
+        }
         if (element.propertyName) {
           // { original as alias } -> map alias to original
           importAliases.set(element.name.text, element.propertyName.text);
@@ -114,7 +120,8 @@ export function extractDbOperations(
         variableSources,
         formDataVariables,
         validatedVariables,
-        importAliases
+        importAliases,
+        dbVariables
       );
       if (operation) {
         operations.push(operation);
@@ -391,7 +398,8 @@ function parseDbOperation(
   variableSources: Map<string, DataSource>,
   formDataVariables: Set<string>,
   validatedVariables: Set<string>,
-  importAliases: Map<string, string>
+  importAliases: Map<string, string>,
+  dbVariables: Set<string>
 ): DbOperation | undefined {
   // Look for patterns like:
   // db.insert(users).values({...})
@@ -399,7 +407,7 @@ function parseDbOperation(
   // db.delete(users).where(...)
 
   // Walk up the call chain to find the base db.insert/update/delete
-  const chainInfo = parseDbCallChain(call);
+  const chainInfo = parseDbCallChain(call, dbVariables);
   if (!chainInfo) {
     return undefined;
   }
@@ -451,7 +459,8 @@ interface DbCallChainInfo {
  * e.g., db.insert(users).values({...})
  */
 function parseDbCallChain(
-  call: ts.CallExpression
+  call: ts.CallExpression,
+  dbVariables: Set<string>
 ): DbCallChainInfo | undefined {
   // Traverse the call chain to find db.insert/update/delete
   let current: ts.Expression = call;
@@ -491,6 +500,13 @@ function parseDbCallChain(
             innerMethod === 'update' ||
             innerMethod === 'delete'
           ) {
+            // Verify the caller is a known db client (e.g., db.delete, not next.delete)
+            if (
+              !ts.isIdentifier(innerExpr.expression) ||
+              !dbVariables.has(innerExpr.expression.text)
+            ) {
+              break;
+            }
             operationType = innerMethod;
 
             // Get table name from argument
@@ -508,6 +524,13 @@ function parseDbCallChain(
           methodName === 'update' ||
           methodName === 'delete'
         ) {
+          // Verify the caller is a known db client (e.g., db.delete, not next.delete)
+          if (
+            !ts.isIdentifier(expr.expression) ||
+            !dbVariables.has(expr.expression.text)
+          ) {
+            break;
+          }
           operationType = methodName;
 
           // Get table name from argument
@@ -568,10 +591,16 @@ function parseDbCallChain(
                 innerMethod === 'update' ||
                 innerMethod === 'delete'
               ) {
-                operationType = innerMethod;
-                const tableArg = inner.arguments[0];
-                if (tableArg && ts.isIdentifier(tableArg)) {
-                  tableName = tableArg.text;
+                // Verify the caller is a known db client
+                if (
+                  ts.isIdentifier(innerExpr.expression) &&
+                  dbVariables.has(innerExpr.expression.text)
+                ) {
+                  operationType = innerMethod;
+                  const tableArg = inner.arguments[0];
+                  if (tableArg && ts.isIdentifier(tableArg)) {
+                    tableName = tableArg.text;
+                  }
                 }
                 break;
               }

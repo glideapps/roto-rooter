@@ -58,6 +58,7 @@ describe('route-parser', () => {
         '/component-links',
         '/sql-raw-subquery',
         '/sql-aggregate-types',
+        '/non-db-delete',
       ]);
     });
 
